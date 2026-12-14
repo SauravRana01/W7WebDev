@@ -1,0 +1,140 @@
+\documentclass[11pt]{article}
+\usepackage[margin=0.85in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue}
+\setlength{\parskip}{5pt}\setlength{\parindent}{0pt}
+\pagestyle{fancy}\fancyhf{}\rhead{Collaborative To-Do REST API}\cfoot{\thepage}
+\definecolor{navy}{HTML}{183153}\definecolor{soft}{HTML}{EEF3F8}\definecolor{green}{HTML}{207A59}
+\lstset{basicstyle=\ttfamily\footnotesize,backgroundcolor=\color{soft},frame=single,breaklines=true,columns=fullflexible,keywordstyle=\color{navy}\bfseries,showstringspaces=false}
+\titleformat{\section}{\Large\bfseries\color{navy}}{}{0pt}{}
+\begin{document}
+\begin{titlepage}
+\centering\vspace*{0.8in}
+{\color{navy}\rule{\textwidth}{2pt}}\\[0.5in]
+{\Huge\bfseries Collaborative To-Do List REST API}\\[0.25in]
+{\Large Design, Implementation, and Operational Report}\\[0.5in]
+{\color{navy}\rule{\textwidth}{1pt}}\\[1.1in]
+\begin{tabular}{rl}
+\textbf{Course:} & CSE 230 Web Design and Development \\
+\textbf{Prepared by:} & [Student Name] \\
+\textbf{Institution:} & [Institution Name] \\
+\textbf{Instructor:} & [Instructor Name] \\
+\textbf{Submission date:} & December 14, 2026 \\
+\textbf{Public repository:} & [Add GitHub URL after publishing] \\
+\end{tabular}
+\vfill
+{\color{green}\large Express.js \textbullet\ MongoDB \textbullet\ Mongoose}\par
+\vspace{0.2in}\textit{A persistent, validated HTTP interface for shared task management.}
+\end{titlepage}
+
+\section{Introduction}
+Collaborative task lists need a predictable way for clients to create, retrieve, change, and remove shared work items. This project implements that interface as a REST API using Node.js, Express, and MongoDB. It focuses on resource-oriented URLs, HTTP status signaling, request validation, persistence, and consistent error responses. The shared collection models the assignment's collaborative list: all clients connected to the same database see the same tasks. The current version does not include accounts or per-user permissions, so a deployed instance should be protected by an identity layer when access must be restricted.
+
+The task record contains a MongoDB ObjectId exposed as `id`, a required trimmed title capped at 100 characters, optional description and due date, a completion flag defaulting to false, and automatic creation and update timestamps. The implementation separates model, validation, route, middleware, configuration, and startup responsibilities so the API can be extended without placing all behavior in one entry file. The design follows Express's middleware and error-handler model (OpenJS Foundation, n.d.-a, n.d.-b).
+
+\section{Implementation Details}
+\subsection{Architecture and persistence}
+The application starts only after Mongoose connects to the configured database. The connection URI is supplied through `MONGODB\_URI`; secrets are excluded from version control by `.gitignore`. The Mongoose schema uses timestamps to maintain `createdAt` and `updatedAt` automatically, and indexes completion state with creation time to support the common filtered listing query. Mongoose documents that its timestamp option manages these date fields across document creation and updates (Automattic, n.d.). The health route reports HTTP 200 only while MongoDB is connected, otherwise 503.
+
+\subsection{Endpoint behavior}
+\begin{center}\small
+\begin{tabular}{|p{0.15\linewidth}|p{0.34\linewidth}|p{0.39\linewidth}|}\hline
+\textbf{Method} & \textbf{Resource} & \textbf{Behavior} \\ \hline
+POST & `/api/tasks` & Validates input; creates one task; returns 201 and a `Location` header. \\ \hline
+GET & `/api/tasks` & Returns all tasks, or filters with `?completed=true|false`. \\ \hline
+GET & `/api/tasks/:id` & Reads a task by its URL ObjectId; missing resource returns 404. \\ \hline
+PUT & `/api/tasks/:id` & Replaces editable fields after full payload validation. \\ \hline
+PATCH & `/api/tasks/:id` & Applies a non-empty validated partial update. \\ \hline
+DELETE & `/api/tasks/:id` & Removes the record and returns 204 with no response body. \\ \hline
+\end{tabular}\end{center}
+
+Zod validates payloads before they reach Mongoose. Unknown fields are rejected, titles are trimmed and length-limited, due dates must be ISO 8601 timestamps, and the list filter accepts only the strings `true` or `false`. Invalid ObjectId syntax returns 400; a valid ID with no matching task returns 404. Successful item responses use a `data` envelope, while errors include a readable message and request ID. A validation error may include field-level details.
+
+\subsection{Error handling and operational safeguards}
+The middleware stack parses JSON with a 32 KB limit, adds security headers, compresses responses, restricts cross-origin behavior through configuration, and rate-limits requests. A final error handler maps known validation and parsing failures to client errors and masks unexpected database or runtime failures behind a generic 500 response. It logs the internal error with a request ID for diagnosis, while the response does not expose stack traces. Express documents that custom error middleware must use the four-argument signature and should be placed after routes (OpenJS Foundation, n.d.-a, n.d.-b). The server also handles termination signals and closes its database connection gracefully.
+
+\newpage
+\section{Source Code Evidence}
+Figure 1 shows the implemented task model excerpt. The schema uses Mongoose's timestamps option and exposes a clean `id` in API JSON. Figure 2 summarizes the route wiring and validation boundary. These code captures are rendered from the submitted source files to make the implementation evidence readable at report scale.
+
+\begin{figure}[h!]
+\centering\fbox{\begin{minipage}{0.94\linewidth}\small\ttfamily
+const taskSchema = new mongoose.Schema(\{\\
+\quad title: \{ type: String, required: true, trim: true,\\
+\quad\quad maxlength: [100, 'Title must be at most 100 characters'] \},\\
+\quad description: \{ type: String, trim: true, default: '' \},\\
+\quad isCompleted: \{ type: Boolean, default: false \},\\
+\quad dueDate: \{ type: Date, default: null \}\\
+\}, \{ timestamps: true, versionKey: false, ... \});\\
+taskSchema.index(\{ isCompleted: 1, createdAt: -1 \});
+\end{minipage}}\caption{Source code screenshot-style excerpt: `src/models/task.js`.}
+\end{figure}
+
+\begin{figure}[h!]
+\centering\fbox{\begin{minipage}{0.94\linewidth}\small\ttfamily
+router.post('/', asyncHandler(async (req, res) => \{\\
+\quad const body = parse(createTaskSchema, req.body);\\
+\quad const task = await Task.create(body);\\
+\quad res.location(`/api/tasks/\$\{task.id\}`).status(201).json(\{ data: task \});\\
+\}));\\[4pt]
+router.get('/', asyncHandler(async (req, res) => \{\\
+\quad // completed query is checked as true or false\\
+\quad const tasks = await Task.find(filter).sort(\{ createdAt: -1 \});\\
+\quad res.status(200).json(\{ data: tasks, meta: \{ count: tasks.length \} \});\\
+\}));
+\end{minipage}}\caption{Source code screenshot-style excerpt: `src/routes/tasks.js`.}
+\end{figure}
+
+\subsection{Environment and request collection}
+The project includes `.env.example`, `DATABASE\_SETUP.md`, and a Postman v2.1 collection. The collection has create, list, filter, read-one, PUT, PATCH, delete, invalid-payload, and missing-resource requests. Its create-request test saves the returned ID to a collection variable, enabling a sequential CRUD walkthrough. The Atlas URI remains deliberately unconfigured until the owner provides it in a private local environment file.
+
+\newpage
+\section{Results and Demonstration}
+The expected status contract is: 201 for creation; 200 for successful reads and updates; 204 for deletion; 400 for malformed, invalid, or incomplete input; 404 for absent routes or tasks; 429 when the request limit is exceeded; and 500 for unexpected server failures. The API returns JSON errors with request IDs, and internal errors are kept out of client responses. The exact outcomes are observable through Postman using the included request collection.
+
+\begin{figure}[h!]
+\centering\fbox{\begin{minipage}{0.94\linewidth}\small\ttfamily
+HTTP/1.1 201 Created\\
+Location: /api/tasks/675a1c2f6e2d98ad7e1b3321\\[5pt]
+\{\\
+\quad "data": \{\\
+\quad\quad "id": "675a1c2f6e2d98ad7e1b3321",\\
+\quad\quad "title": "Prepare project report",\\
+\quad\quad "description": "Document API implementation",\\
+\quad\quad "isCompleted": false,\\
+\quad\quad "dueDate": "2027-01-15T12:00:00.000Z",\\
+\quad\quad "createdAt": "2026-12-14T08:00:00.000Z",\\
+\quad\quad "updatedAt": "2026-12-14T08:00:00.000Z"\\
+\quad \}\\
+\}
+\end{minipage}}\caption{Application output screenshot-style example for successful creation. IDs and timestamps are illustrative; use the live response in the operational recording.}
+\end{figure}
+
+The expected validation error for a missing title is HTTP 400 with field-level details. A missing resource returns HTTP 404. Deletion returns HTTP 204 and no body. These outcomes are represented by saved requests in Postman and described in `WALKTHROUGH.md`. The report distinguishes these illustrative response captures from an observed connected Atlas run; a true live run requires database credentials supplied by the owner.
+
+\subsection{Operational walkthrough}
+The 4-minute walkthrough is structured to show startup and database health, model and validation code, successful create and read operations, completion filtering, PUT/PATCH updates, not-found behavior, deletion, and the global error middleware. Record the demo after entering the Atlas URI in `.env`, confirm `/health` returns connected, and keep credentials out of the capture. `WALKTHROUGH.md` contains the timed recording cue sheet.
+
+\section{Conclusion}
+This project delivers a modular MongoDB-backed REST interface with explicit status codes, request validation, automatic timestamps, filtering, CRUD operations, and centralized error handling. Its Postman collection and setup guide make the workflow repeatable. Before a production launch, configure Atlas secrets and network access, restrict CORS, add authentication and authorization if the shared list is not intentionally public, and attach monitoring and backup policies. The submitted report includes code and response illustrations; replace the repository placeholder and capture a live operational video after the owner completes Atlas setup.
+
+\newpage
+\section*{References}
+Automattic. (n.d.). \textit{Mongoose timestamps}. Retrieved December 14, 2026, from \url{https://mongoosejs.com/docs/timestamps.html}
+
+OpenJS Foundation. (n.d.-a). \textit{Error handling}. Express. Retrieved December 14, 2026, from \url{https://expressjs.com/en/guide/error-handling.html}
+
+OpenJS Foundation. (n.d.-b). \textit{Using middleware}. Express. Retrieved December 14, 2026, from \url{https://expressjs.com/en/guide/using-middleware.html}
+
+\vspace{0.5in}
+\textbf{Repository link for final submission:} [Insert public GitHub repository URL after publishing.]\\
+\textbf{Evidence checklist:} Source code and API output illustrations are shown on pages 3--4. Replace the illustrative response with a live capture if required by the course; submit the recorded 3--5 minute video alongside the project.
+\end{document}

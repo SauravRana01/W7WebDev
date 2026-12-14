@@ -1,0 +1,22 @@
+{
+  "info": {
+    "name": "Collaborative To-Do API",
+    "description": "CRUD requests for the MongoDB-backed shared task collection. Run Create first; its test saves the generated task ID for subsequent requests.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000" },
+    { "key": "taskId", "value": "" }
+  ],
+  "item": [
+    { "name": "Create task (POST)", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"title\": \"Prepare project report\",\n  \"description\": \"Document API implementation\",\n  \"dueDate\": \"2027-01-15T12:00:00.000Z\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/api/tasks" }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Created with 201', () => pm.response.to.have.status(201));", "const json = pm.response.json();", "if (json.data && json.data.id) pm.collectionVariables.set('taskId', json.data.id);"] } }] },
+    { "name": "List all tasks (GET)", "request": { "method": "GET", "url": "{{baseUrl}}/api/tasks" } },
+    { "name": "Filter completed tasks (GET)", "request": { "method": "GET", "url": "{{baseUrl}}/api/tasks?completed=true" } },
+    { "name": "Read one task (GET)", "request": { "method": "GET", "url": "{{baseUrl}}/api/tasks/{{taskId}}" } },
+    { "name": "Replace task (PUT)", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"title\": \"Prepare final project report\",\n  \"description\": \"Completed API implementation\",\n  \"isCompleted\": true,\n  \"dueDate\": \"2027-01-15T12:00:00.000Z\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/api/tasks/{{taskId}}" } },
+    { "name": "Partially update task (PATCH)", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"isCompleted\": false\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/api/tasks/{{taskId}}" } },
+    { "name": "Delete task (DELETE)", "request": { "method": "DELETE", "url": "{{baseUrl}}/api/tasks/{{taskId}}" } },
+    { "name": "Validation example: missing title (POST → 400)", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"description\": \"This request should be rejected\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/api/tasks" } },
+    { "name": "Missing task example (GET → 404)", "request": { "method": "GET", "url": "{{baseUrl}}/api/tasks/000000000000000000000000" } }
+  ]
+}
